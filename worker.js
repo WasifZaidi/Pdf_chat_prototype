@@ -1,38 +1,25 @@
+require("dotenv").config();
 const { Worker } = require("bullmq");
 const fs = require("fs");
 const { PDFParse } = require("pdf-parse");
-const { OpenAI } = require("openai");
 const qdrantManager = require("./qdrantClient"); // Import our new manager
-const { pipeline } = require("@xenova/transformers");
+const { v4: uuidv4 } = require("uuid");
 const bullmqRedis = require("./bullMqRedis");
+const embeddingService = require("./embeddingService");
 
-const USE_OPENAI = process.env.EMBEDDING_PROVIDER === "openai";
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
-class EmbeddingService {
-    constructor() { this.pipe = null; }
-    async getEmbedding(text) {
-        if (USE_OPENAI) {
-            const res = await openai.embeddings.create({ model: "text-embedding-3-small", input: text });
-            return res.data[0].embedding;
-        }
-        if (!this.pipe) this.pipe = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2');
-        const output = await this.pipe(text, { pooling: 'mean', normalize: true });
-        return Array.from(output.data);
-    }
-}
-
-const embeddingService = new EmbeddingService();
 
 // Professional Worker Setup
 const worker = new Worker("file_upload_queue", async (job) => {
     if (job.name !== "file-ready") return;
 
     const { path, fileId, metadata } = job.data;
+    const safeFileId = fileId || "unknown_file"
     if (!fs.existsSync(path)) return;
 
     try {
-        const parser = new PDFParse(path);
+        await qdrantManager.initialize();
+        const parser = new PDFParse({ url: path });
         const result = await parser.getText();
         const cleanText = result.text.replace(/\s+/g, ' ').trim();
         const chunks = chunkText(cleanText, 1000, 200);
@@ -40,13 +27,14 @@ const worker = new Worker("file_upload_queue", async (job) => {
         const points = [];
         for (let i = 0; i < chunks.length; i++) {
             const vector = await embeddingService.getEmbedding(chunks[i]);
+
             points.push({
-                id: `${fileId}-${i}`, // Use UUIDs if fileId isn't enough to prevent collisions
+                id: uuidv4(), // Generate a valid UUID for Qdrant
                 vector: vector,
                 payload: {
                     text: chunks[i],
                     chunkIndex: i,
-                    fileId: fileId,
+                    fileId: safeFileId, // You can still search by this keyword in the payload
                     processedAt: new Date().toISOString(),
                     ...metadata
                 }
@@ -59,7 +47,7 @@ const worker = new Worker("file_upload_queue", async (job) => {
             points: points
         });
 
-        console.log(`✅ Stored ${chunks.length} chunks for ${fileId}`);
+        console.log(`✅ Stored ${chunks.length} chunks for ${safeFileId}`);
         fs.unlinkSync(path);
 
     } catch (error) {
