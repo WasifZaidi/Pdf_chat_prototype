@@ -1,0 +1,30 @@
+# Node modules
+node_modules/
+node_module/
+
+# Environment variables
+.env
+*.env
+config.env
+utils/.env        # ignore any .env in utils
+utils/config.env  # ignore config.env in utils folder
+
+# uploads
+uploads
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Build or temp folders (if any)
+dist/
+build/
+
+# VS Code settings
+.vscode/

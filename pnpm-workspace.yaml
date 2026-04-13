@@ -1,0 +1,4 @@
+allowBuilds:
+  msgpackr-extract: false
+  protobufjs: false
+  sharp: true
